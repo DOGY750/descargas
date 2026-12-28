@@ -1,0 +1,35 @@
+# Baja el instalador de R2 a través del Worker (que solo lo entrega a ESTE workflow, por su token OIDC de GitHub)
+# y lo sube al release: de servidor a servidor tarda segundos (desde casa, 20 min). No guarda ninguna llave.
+name: subir-instalador
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión (por ejemplo 1.0.9.60)"
+        required: true
+      sha256:
+        description: "SHA-256 del instalador"
+        required: true
+permissions:
+  contents: write
+  id-token: write
+jobs:
+  subir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Copiar el instalador de R2 al release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VER: ${{ inputs.version }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VER" =~ ^[0-9]+(\.[0-9]+){1,4}$ ]] || { echo "versión no válida"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "SHA-256 no válido"; exit 1; }
+          TOK=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=nube-bot-cholo" | jq -r .value)
+          F="MiBotCholo_Instalador_${VER}.exe"
+          curl -sSf --retry 3 -H "Authorization: Bearer $TOK" -o "$F" "https://nube-bot-cholo.ikergp750.workers.dev/ci/instalador?v=${VER}"
+          echo "${SHA}  ${F}" | sha256sum -c -
+          gh release upload "v${VER}" "$F" --clobber -R "$REPO"
